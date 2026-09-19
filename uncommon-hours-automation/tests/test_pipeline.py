@@ -222,5 +222,47 @@ class TestRecut(unittest.TestCase):
         self.assertEqual(res["error"], "source video missing")
 
 
+class TestFilterGraph(unittest.TestCase):
+    """Structural checks on the ffmpeg filter_complex graph (can't run ffmpeg
+    here, so we verify the labels chain correctly for every toggle combo)."""
+
+    def _labels(self, chain):
+        import re
+        # leading [x][y] inputs, trailing [z] outputs of one filter chain
+        ins = re.findall(r"^(?:\[[^\]]+\])+", chain)
+        outs = re.findall(r"(?:\[[^\]]+\])+$", chain)
+        grab = lambda s: re.findall(r"\[([^\]]+)\]", s[0]) if s else []
+        return grab(ins), grab(outs)
+
+    def _validate(self, settings, ass):
+        import processor
+        graph, out_label = processor._vertical_filter(settings, "Hook", ass_path=ass)
+        produced, consumed = set(), set()
+        for chain in graph.split(";"):
+            ins, outs = self._labels(chain)
+            consumed.update(ins)
+            produced.update(outs)
+        final = out_label.strip("[]")
+        # the returned output label must be produced by the graph
+        self.assertIn(final, produced, f"output {final} not produced: {graph}")
+        # every consumed label is either the source or produced upstream
+        for c in consumed:
+            self.assertTrue(c == "0:v" or c in produced, f"dangling input [{c}]: {graph}")
+        # the final label is not consumed again (it's the terminal output)
+        self.assertNotIn(final, consumed, f"terminal {final} re-consumed: {graph}")
+
+    def test_all_toggle_combos(self):
+        base = get_settings()
+        for style in ("blurred_background", "pad"):
+            for watermark in (True, False):
+                for ass in (Path("x.ass"), None):
+                    s = json.loads(json.dumps(base))  # deep copy
+                    s["processing"]["vertical_style"] = style
+                    s["processing"]["add_watermark"] = watermark
+                    s["processing"]["add_text_overlay"] = False
+                    with self.subTest(style=style, watermark=watermark, ass=bool(ass)):
+                        self._validate(s, ass)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
