@@ -303,6 +303,86 @@ def _load_transcript(video) -> list[dict]:
     return segments
 
 
+def recut_clip(clip_id: int, new_start: float | None = None, new_end: float | None = None,
+               new_hook: str | None = None, dry_run: bool = False) -> dict:
+    """Re-render a single existing clip with a new trim and/or hook headline.
+
+    Powers the dashboard "Edit" action. Reuses the video's transcript for
+    captions, re-renders master + variants, and updates the clip row in place.
+    Returns {"ok": bool, "clip_id": int, "error": str|None}.
+    """
+    ensure_dirs()
+    db.init_db()
+    settings = get_settings()
+
+    conn = db.connect()
+    try:
+        clip = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        if not clip:
+            return {"ok": False, "clip_id": clip_id, "error": "clip not found"}
+        video = conn.execute("SELECT * FROM videos WHERE id = ?", (clip["video_id"],)).fetchone()
+    finally:
+        conn.close()
+    if not video or not video["file_path"] or not Path(video["file_path"]).exists():
+        return {"ok": False, "clip_id": clip_id, "error": "source video missing"}
+
+    clip, video = dict(clip), dict(video)
+    start = float(new_start if new_start is not None else clip["start_seconds"])
+    end = float(new_end if new_end is not None else clip["end_seconds"])
+    if end - start < settings["processing"]["clip_length_seconds"]["min"]:
+        return {"ok": False, "clip_id": clip_id, "error": "clip too short after trim"}
+    hook = (new_hook if new_hook is not None else clip["hook_text"]) or None
+
+    path = video["file_path"]
+    out_root = Path(clip["master_path"]).parent
+    tscript = _load_transcript(video)
+    caps_on = settings["processing"].get("captions", {}).get("enabled", True)
+
+    ass_path = None
+    captioned = False
+    if caps_on and tscript and not dry_run:
+        ass_path = captions_mod.build_ass(tscript, start, end, settings,
+                                          out_root / f"{video['id']}_clip{clip['seq']}.ass")
+        captioned = ass_path is not None
+
+    master = Path(clip["master_path"])
+    if not render_clip(path, start, end, master, settings, hook, ass_path=ass_path, dry_run=dry_run):
+        return {"ok": False, "clip_id": clip_id, "error": "render failed"}
+
+    variant_paths = {}
+    specs = settings["platform_specs"]
+    for platform in settings["processing"]["platform_variants"]:
+        max_dur = specs.get(platform, {}).get("max_duration_seconds")
+        vpath = out_root / f"{video['id']}_clip{clip['seq']}_{platform}.mp4"
+        if render_clip(path, start, end, vpath, settings, hook, max_duration=max_dur,
+                       ass_path=ass_path, dry_run=dry_run):
+            variant_paths[platform] = str(vpath)
+
+    if not dry_run:
+        render_thumbnail(master, Path(clip["thumbnail_path"]))
+        conn = db.connect()
+        try:
+            conn.execute(
+                """
+                UPDATE clips SET start_seconds=?, end_seconds=?, length_seconds=?,
+                    hook_text=?, variant_paths=?, captioned=?, transformed=? WHERE id=?
+                """,
+                (start, end, round(end - start, 2), hook, json.dumps(variant_paths),
+                 1 if captioned else 0, 1 if captioned else clip["transformed"], clip_id),
+            )
+            # Log the edit as a decision for the learning layer.
+            conn.execute(
+                "INSERT INTO decisions (clip_id, decision, length_seconds, hook_type, notes) "
+                "VALUES (?, 'edited', ?, ?, 'recut via dashboard')",
+                (clip_id, round(end - start, 2), hook),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    log.info("Recut clip %d: %.1f-%.1f captioned=%s", clip_id, start, end, captioned)
+    return {"ok": True, "clip_id": clip_id, "error": None}
+
+
 def process_video(video, settings, dry_run: bool = False) -> int:
     path = video["file_path"]
     if not path or not Path(path).exists():

@@ -184,6 +184,34 @@ def decide():
     return jsonify({"ok": True})
 
 
+@app.route("/recut", methods=["POST"])
+def recut():
+    """Re-render a single clip with a new trim / hook (the Edit action)."""
+    import processor
+    data = request.get_json(force=True)
+    clip_id = int(data["clip_id"])
+
+    def _job(job_id):
+        JOBS[job_id] = {"status": "processing", "title": f"recut clip {clip_id}"}
+        try:
+            res = processor.recut_clip(
+                clip_id,
+                new_start=data.get("start"),
+                new_end=data.get("end"),
+                new_hook=data.get("hook"),
+            )
+            JOBS[job_id] = {"status": "done" if res["ok"] else "error",
+                            "title": f"recut clip {clip_id}",
+                            "error": res.get("error"), "clips": 0}
+        except Exception as exc:  # noqa: BLE001
+            JOBS[job_id] = {"status": "error", "title": f"recut clip {clip_id}", "error": str(exc)}
+
+    job_id = uuid.uuid4().hex[:10]
+    JOBS[job_id] = {"status": "queued"}
+    threading.Thread(target=_job, args=(job_id,), daemon=True).start()
+    return jsonify({"job_id": job_id})
+
+
 PAGE = """
 <!doctype html>
 <html lang="en">
@@ -220,6 +248,12 @@ PAGE = """
   .actions button { flex:1; padding:10px; border:none; border-radius:8px; font-weight:600; cursor:pointer; }
   .approve { background:#1f8f4e; color:#fff; }
   .reject { background:#333; color:#eee; }
+  .edit { background:#26364a; color:#cfe0f5; flex:0 0 64px; }
+  .editbox { display:flex; flex-direction:column; gap:8px; padding:10px; background:#101013; border:1px solid #242428; border-radius:8px; }
+  .editrow { display:flex; gap:10px; }
+  .editbox label { font-size:11px; color:#8a8a90; display:flex; flex-direction:column; gap:3px; flex:1; }
+  .editbox input { background:#1a1a1e; border:1px solid #333; color:#eee; border-radius:6px; padding:6px; font-size:13px; }
+  .save { background:var(--brand); color:#000; border:none; border-radius:8px; padding:9px; font-weight:600; cursor:pointer; }
   .note { color:#c98a2b; font-size:11px; margin-top:6px; }
   .empty { text-align:center; color:#666; padding:80px 20px; }
   .done { opacity:0.35; pointer-events:none; }
@@ -292,6 +326,15 @@ PAGE = """
       <div class="actions">
         <button class="approve" onclick="decide({{ c.id }}, 'approved')">Approve</button>
         <button class="reject" onclick="decide({{ c.id }}, 'rejected')">Reject</button>
+        <button class="edit" onclick="toggleEdit({{ c.id }})">Edit</button>
+      </div>
+      <div class="editbox" id="edit-{{ c.id }}" style="display:none">
+        <div class="editrow">
+          <label>start <input type="number" step="0.5" id="start-{{ c.id }}" value="{{ '%.1f'|format(c.start_seconds or 0) }}"></label>
+          <label>end <input type="number" step="0.5" id="end-{{ c.id }}" value="{{ '%.1f'|format(c.end_seconds or 0) }}"></label>
+        </div>
+        <input type="text" id="hook-{{ c.id }}" value="{{ c.hook_text or '' }}" placeholder="hook headline">
+        <button class="save" onclick="recut({{ c.id }})">Save &amp; re-render</button>
       </div>
       <div class="note">Before posting: add UH captions / commentary. Straight re-uploads don't monetize.</div>
     </div>
@@ -355,6 +398,22 @@ function setSrc(id, path, btn) {
   btn.classList.add('active');
 }
 function toggleTag(el) { el.classList.toggle('on'); }
+function toggleEdit(id) {
+  const box = document.getElementById('edit-' + id);
+  box.style.display = box.style.display === 'none' ? 'flex' : 'none';
+}
+async function recut(id) {
+  const start = parseFloat(document.getElementById('start-' + id).value);
+  const end = parseFloat(document.getElementById('end-' + id).value);
+  const hook = document.getElementById('hook-' + id).value;
+  const row = addJob('clip ' + id);
+  const res = await fetch('/recut', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({clip_id: id, start, end, hook})
+  });
+  const {job_id} = await res.json();
+  pollJob(job_id, row, 'clip ' + id + ' re-render');
+}
 async function decide(id, decision) {
   const tags = [...document.querySelectorAll('.tags[data-clip="'+id+'"] .tag.on')].map(t => t.textContent);
   const res = await fetch('/decide', {

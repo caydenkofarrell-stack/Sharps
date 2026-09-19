@@ -190,5 +190,37 @@ class TestLearning(unittest.TestCase):
         self.assertGreater(high, low)
 
 
+class TestRecut(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self._orig = db.db_path
+        db.db_path = lambda: Path(self.tmp.name) / "clips.db"
+        db.init_db()
+
+    def tearDown(self):
+        db.db_path = self._orig
+        self.tmp.cleanup()
+
+    def test_recut_missing_clip(self):
+        import processor
+        res = processor.recut_clip(999)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"], "clip not found")
+
+    def test_recut_source_missing(self):
+        import processor
+        conn = db.connect()
+        try:
+            conn.execute("INSERT INTO videos (id, file_path, status) VALUES ('v1','/no/such.mp4','processed')")
+            conn.execute("INSERT INTO clips (video_id, seq, start_seconds, end_seconds, master_path) "
+                         "VALUES ('v1',1,0,45,'/tmp/m.mp4')")
+            conn.commit()
+        finally:
+            conn.close()
+        res = processor.recut_clip(1)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"], "source video missing")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

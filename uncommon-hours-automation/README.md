@@ -35,13 +35,18 @@ Built by CO / Uncommon Hours. Runs locally on Windows first.
 
 ## Install (Windows, one time)
 
+**Easiest:** right-click `setup.ps1` → *Run with PowerShell*. It checks Python,
+installs FFmpeg via winget, creates a `.venv`, installs packages, initializes
+the database, and runs the health check. Then double-click `run_dashboard.bat`.
+
+**Manual:**
 1. **Python 3.11+** — https://python.org → check **"Add Python to PATH"**.
 2. **FFmpeg** — PowerShell: `winget install ffmpeg`
 3. **Packages** — from this folder: `pip install -r requirements.txt`
    - `faster-whisper` (transcribes your uploads) and the Google API libs are in
      there. They're a bit heavier — if you only want YouTube sourcing at first,
      you can skip `faster-whisper`.
-4. **Verify**: `python --version` and `ffmpeg -version` both return.
+4. **Verify**: `python orchestrator.py --check`
 
 ---
 
@@ -73,6 +78,8 @@ python learning_agent.py --score          # pre-score the pending queue
 ```
 The dashboard sorts the queue by the agent's confidence and badges each clip
 **ready / needs your eyes / likely reject**, so you review the strong ones first.
+Each clip has an **Edit** button — adjust the trim (start/end) and hook headline
+and it re-renders that clip in place (logged as an edit for the learning layer).
 
 ### Performance feedback loop
 ```powershell
