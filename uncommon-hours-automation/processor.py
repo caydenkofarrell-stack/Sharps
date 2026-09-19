@@ -1,13 +1,17 @@
-"""processor.py - Phase 1
+"""processor.py - Phase 1 (transcript-driven)
 
-Takes downloaded long-form videos and produces short vertical 9:16 clips with
-Uncommon Hours branding using FFmpeg. For each candidate clip it renders a
-master, then platform variants (shorts / tiktok / reels), and records the clip
-in the database with status 'pending_review'.
+Takes downloaded/uploaded long-form videos and produces short vertical 9:16
+clips with Uncommon Hours branding using FFmpeg. Instead of cutting on the
+clock, it uses the video's transcript to pick the BEST moments (clip_selector),
+snaps cut points to natural pauses (silence detection), and burns styled UH
+captions (captions) - the transformation layer that makes a clip monetizable.
 
-Segment strategy (config: processing.segment_strategy):
-    even_split  - evenly spaced clips across the middle of the video
-    (extend here with scene detection later)
+Pipeline per video:
+    transcript -> select best windows -> snap to silence -> render 9:16
+    -> burn captions -> platform variants -> record as pending_review
+
+Falls back to time-based even-split clips (no captions) when a video has no
+transcript.
 
 Usage:
     python processor.py                 # process every downloaded, unprocessed video
@@ -23,6 +27,9 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import captions as captions_mod
+import clip_selector
+import transcript as transcript_mod
 from config_loader import ensure_dirs, get_logger, get_settings, resolve
 import db
 
@@ -49,6 +56,34 @@ def probe_duration(path: str) -> float:
         capture_output=True, text=True, check=True,
     )
     return float(out.stdout.strip())
+
+
+def detect_silences(path: str, noise_db: int = -30, min_dur: float = 0.35) -> list[float]:
+    """Return sorted timestamps (seconds) where a silence ENDS - good cut points.
+
+    Uses ffmpeg's silencedetect. Returns [] if ffmpeg isn't available or errors.
+    """
+    if FFMPEG is None:
+        return []
+    cmd = [FFMPEG, "-i", path, "-af",
+           f"silencedetect=noise={noise_db}dB:d={min_dur}", "-f", "null", "-"]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    points: list[float] = []
+    for line in result.stderr.splitlines():
+        if "silence_end:" in line:
+            try:
+                points.append(float(line.split("silence_end:")[1].split()[0]))
+            except (IndexError, ValueError):
+                continue
+    return sorted(points)
+
+
+def snap_to_silence(t: float, silences: list[float], window: float = 1.5) -> float:
+    """Nudge a cut time to the nearest silence boundary within +/- window."""
+    if not silences:
+        return t
+    nearest = min(silences, key=lambda s: abs(s - t))
+    return nearest if abs(nearest - t) <= window else t
 
 
 def plan_segments(duration: float, settings: dict) -> list[tuple[float, float]]:
@@ -94,8 +129,9 @@ def plan_segments(duration: float, settings: dict) -> list[tuple[float, float]]:
     return segments
 
 
-def _vertical_filter(settings: dict, hook_text: str | None) -> tuple[str, str]:
-    """Build the FFmpeg filter_complex graph + output label: 9:16 canvas + branding."""
+def _vertical_filter(settings: dict, hook_text: str | None, ass_path: Path | None = None) -> tuple[str, str]:
+    """Build the FFmpeg filter_complex graph + output label: 9:16 canvas +
+    branding + optional burned captions (subtitles filter)."""
     p = settings["processing"]
     w = p["output_resolution"]["width"]
     h = p["output_resolution"]["height"]
@@ -136,9 +172,14 @@ def _vertical_filter(settings: dict, hook_text: str | None) -> tuple[str, str]:
         color = brand.get("primary_color", "#F5C518")
         watermark = (
             f"{label}drawtext=text='{wm}':fontcolor={color}:fontsize=34:"
-            f"x=(w-text_w)/2:y=h*0.90[out]"
+            f"x=(w-text_w)/2:y=h*0.90[wm]"
         )
         filters.append(watermark)
+        label = "[wm]"
+
+    if ass_path is not None:
+        esc = captions_mod.ass_filter_path(ass_path)
+        filters.append(f"{label}subtitles='{esc}'[out]")
         label = "[out]"
 
     return ";".join(filters), label
@@ -146,12 +187,12 @@ def _vertical_filter(settings: dict, hook_text: str | None) -> tuple[str, str]:
 
 def render_clip(video_path: str, start: float, end: float, out_path: Path,
                 settings: dict, hook_text: str | None, max_duration: float | None = None,
-                dry_run: bool = False) -> bool:
+                ass_path: Path | None = None, dry_run: bool = False) -> bool:
     length = end - start
     if max_duration:
         length = min(length, max_duration)
 
-    filtergraph, out_label = _vertical_filter(settings, hook_text)
+    filtergraph, out_label = _vertical_filter(settings, hook_text, ass_path=ass_path)
     cmd = [
         FFMPEG, "-y",
         "-ss", f"{start:.2f}", "-t", f"{length:.2f}",
@@ -197,19 +238,23 @@ def _pending_videos(video_id: str | None):
         conn.close()
 
 
-def _record_clip(video, seq, start, end, master_path, variant_paths, thumb_path, hook_text):
+def _record_clip(video, seq, start, end, master_path, variant_paths, thumb_path,
+                 hook_text, score, method, captioned, auto_post):
+    transformed = 1 if captioned else 0
     conn = db.connect()
     try:
         cur = conn.execute(
             """
             INSERT INTO clips
                 (video_id, source_id, seq, start_seconds, end_seconds, length_seconds,
-                 master_path, variant_paths, thumbnail_path, hook_text, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review')
+                 master_path, variant_paths, thumbnail_path, hook_text,
+                 select_score, select_method, captioned, transformed, auto_post, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review')
             """,
             (
                 video["id"], video["source_id"], seq, start, end, round(end - start, 2),
                 master_path, json.dumps(variant_paths), thumb_path, hook_text,
+                score, method, 1 if captioned else 0, transformed, 1 if auto_post else 0,
             ),
         )
         conn.commit()
@@ -227,6 +272,37 @@ def _mark_video(video_id: str, status: str) -> None:
         conn.close()
 
 
+def _load_transcript(video) -> list[dict]:
+    """Load a cached transcript, or fetch/transcribe one based on source type."""
+    # Cached on disk?
+    tpath = transcript_mod.transcript_path_for(video["id"])
+    if video["transcript_path"] and Path(video["transcript_path"]).exists():
+        tpath = Path(video["transcript_path"])
+    if tpath.exists():
+        try:
+            return json.loads(tpath.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    source_type = (video["source_type"] if "source_type" in video.keys() else "youtube") or "youtube"
+    if source_type == "upload":
+        segments = transcript_mod.transcribe_local(video["file_path"])
+    else:
+        segments = transcript_mod.fetch_transcript(video["url"] or video["id"])
+
+    if segments:
+        tpath.parent.mkdir(parents=True, exist_ok=True)
+        tpath.write_text(json.dumps(segments, ensure_ascii=False), encoding="utf-8")
+        conn = db.connect()
+        try:
+            conn.execute("UPDATE videos SET transcript_path = ? WHERE id = ?",
+                         (str(tpath), video["id"]))
+            conn.commit()
+        finally:
+            conn.close()
+    return segments
+
+
 def process_video(video, settings, dry_run: bool = False) -> int:
     path = video["file_path"]
     if not path or not Path(path).exists():
@@ -241,38 +317,67 @@ def process_video(video, settings, dry_run: bool = False) -> int:
         _mark_video(video["id"], "error")
         return 0
 
-    segments = plan_segments(duration, settings)
-    if not segments:
-        log.warning("No usable segments in %s (%.0fs)", video["id"], duration)
+    _mark_video(video["id"], "processing")
+
+    # 1. Transcript -> best-moment selection (falls back to time-based).
+    tscript = _load_transcript(video)
+    clips, method = clip_selector.select_clips(tscript, duration, settings)
+    if not clips:
+        log.warning("No usable clips in %s (%.0fs)", video["id"], duration)
         _mark_video(video["id"], "processed")
         return 0
+    log.info("%s: %d candidate clip(s) via %s selection", video["id"], len(clips), method)
+
+    # 2. Silence boundaries for snapping cut points (skip in dry-run).
+    silences = [] if dry_run else detect_silences(path)
 
     date_dir = datetime.now().strftime("%Y-%m-%d")
-    out_root = resolve("processed") / date_dir / (video["source_id"] or "unknown")
+    out_root = resolve("processed") / date_dir / (video["source_id"] or video["id"])
     variants = settings["processing"]["platform_variants"]
     specs = settings["platform_specs"]
+    caps_on = settings["processing"].get("captions", {}).get("enabled", True)
+    auto_post = bool(video["auto_post"]) if "auto_post" in video.keys() else False
     made = 0
 
-    for i, (start, end) in enumerate(segments, start=1):
-        hook = (video["title"] or "").strip()[:70] or None
+    for i, cand in enumerate(clips, start=1):
+        start = snap_to_silence(cand["start"], silences)
+        end = snap_to_silence(cand["end"], silences)
+        if end - start < settings["processing"]["clip_length_seconds"]["min"]:
+            start, end = cand["start"], cand["end"]  # snap made it too short; revert
+        hook = (cand.get("hook") or video["title"] or "").strip()[:80] or None
+
+        # 3. Captions (transformation layer) from the transcript window.
+        ass_path = None
+        captioned = False
+        if caps_on and tscript:
+            ass_path = out_root / f"{video['id']}_clip{i}.ass"
+            if not dry_run:
+                built = captions_mod.build_ass(tscript, start, end, settings, ass_path)
+                ass_path = built
+                captioned = built is not None
+            else:
+                captioned = True
+
         master = out_root / f"{video['id']}_clip{i}_master.mp4"
-        ok = render_clip(path, start, end, master, settings, hook, dry_run=dry_run)
-        if not ok:
+        if not render_clip(path, start, end, master, settings, hook, ass_path=ass_path, dry_run=dry_run):
             continue
 
         variant_paths = {}
         for platform in variants:
             max_dur = specs.get(platform, {}).get("max_duration_seconds")
             vpath = out_root / f"{video['id']}_clip{i}_{platform}.mp4"
-            if render_clip(path, start, end, vpath, settings, hook, max_duration=max_dur, dry_run=dry_run):
+            if render_clip(path, start, end, vpath, settings, hook, max_duration=max_dur,
+                           ass_path=ass_path, dry_run=dry_run):
                 variant_paths[platform] = str(vpath)
 
         thumb = out_root / f"{video['id']}_clip{i}.jpg"
         if not dry_run:
             render_thumbnail(master, thumb)
-            _record_clip(video, i, start, end, str(master), variant_paths, str(thumb), hook)
+            _record_clip(video, i, start, end, str(master), variant_paths, str(thumb),
+                         hook, cand.get("score"), method, captioned, auto_post)
         made += 1
-        log.info("  clip %d: %.1fs-%.1fs -> %d variant(s)", i, start, end, len(variant_paths))
+        log.info("  clip %d: %.1fs-%.1fs score=%.2f captions=%s -> %d variant(s)",
+                 i, start, end, cand.get("score") or 0.0, captioned, len(variant_paths))
 
     if not dry_run:
         _mark_video(video["id"], "processed")

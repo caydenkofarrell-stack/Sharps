@@ -30,14 +30,41 @@ def connect() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    """Create tables from schema.sql if they don't exist yet."""
+    """Create tables from schema.sql if they don't exist yet, then migrate."""
     schema = SCHEMA_PATH.read_text(encoding="utf-8")
     conn = connect()
     try:
         conn.executescript(schema)
         conn.commit()
+        _migrate(conn)
     finally:
         conn.close()
+
+
+# Columns added after the first release. init_db() adds any that are missing so
+# an existing clips.db upgrades in place without losing data.
+_MIGRATIONS = {
+    "videos": {
+        "source_type": "TEXT DEFAULT 'youtube'",
+        "transcript_path": "TEXT",
+        "auto_post": "INTEGER DEFAULT 0",
+    },
+    "clips": {
+        "select_score": "REAL",
+        "select_method": "TEXT",
+        "captioned": "INTEGER DEFAULT 0",
+        "auto_post": "INTEGER DEFAULT 0",
+    },
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, cols in _MIGRATIONS.items():
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in cols.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+    conn.commit()
 
 
 def sync_sources(sources: list[dict]) -> None:

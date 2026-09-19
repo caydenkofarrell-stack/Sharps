@@ -1,29 +1,119 @@
 {
-  "_comment": "v1 source list. Motivational-first. Prioritize creators known to permit clipping with attribution. UFC/MMA is intentionally excluded from v1 (high copyright risk) - add later only as commentary/breakdown format. Fill in real channel URLs before running. 'enabled' gates whether the downloader pulls from a source.",
+  "_comment": "v1 source list, motivational/self-improvement, verified real handles (research 2026-09-19). Permission status: 'granted' = creator explicitly encourages clips; 'likely' = runs own clip channels (confirm in writing before monetizing); 'unknown' = must confirm. All start enabled=false EXCEPT GaryVee - flip others to true only after you confirm clipping permission. UFC/sports, TED (CC BY-NC-ND bars monetized edits), and compilation/aggregator channels are intentionally excluded.",
   "sources": [
     {
-      "id": "example_motivational_1",
-      "name": "Example Motivational Speaker",
-      "url": "https://www.youtube.com/@CHANGE_ME",
+      "id": "garyvee",
+      "name": "GaryVee (Gary Vaynerchuk)",
+      "url": "https://www.youtube.com/@garyvee",
+      "category": "motivational",
+      "enabled": true,
+      "pull_frequency": "daily",
+      "max_clips_per_video": 5,
+      "attribution_text": "Clip: GaryVee",
+      "clipping_permission": "granted",
+      "notes": "Team GaryVee program explicitly hands editors his catalog to clip and post. Lowest-risk source. Verify current program terms once."
+    },
+    {
+      "id": "modernwisdom",
+      "name": "Modern Wisdom (Chris Williamson)",
+      "url": "https://www.youtube.com/@ChrisWillx",
+      "category": "self-improvement",
+      "enabled": false,
+      "pull_frequency": "daily",
+      "max_clips_per_video": 4,
+      "attribution_text": "Clip: Modern Wisdom",
+      "clipping_permission": "likely",
+      "notes": "Runs its own official clip channels; clip-friendly. Confirm in writing before monetizing, then set enabled=true."
+    },
+    {
+      "id": "diaryofaceo",
+      "name": "The Diary of a CEO (Steven Bartlett)",
+      "url": "https://www.youtube.com/@TheDiaryOfACEO",
+      "category": "self-improvement",
+      "enabled": false,
+      "pull_frequency": "daily",
+      "max_clips_per_video": 4,
+      "attribution_text": "Clip: The Diary of a CEO",
+      "clipping_permission": "likely",
+      "notes": "Clip-native brand (Flight Studio). Get written sign-off given size, then enable."
+    },
+    {
+      "id": "tombilyeu",
+      "name": "Tom Bilyeu / Impact Theory",
+      "url": "https://www.youtube.com/@TomBilyeu",
       "category": "motivational",
       "enabled": false,
       "pull_frequency": "daily",
       "max_clips_per_video": 4,
-      "attribution_text": "Clip: Example Speaker - shared with credit",
-      "clipping_permission": "unknown",
-      "notes": "Replace url with a real channel. Confirm clipping permission before enabling."
+      "attribution_text": "Clip: Tom Bilyeu",
+      "clipping_permission": "likely",
+      "notes": "Owns his interview footage, runs an official clips channel. Confirm, then enable."
     },
     {
-      "id": "example_motivational_2",
-      "name": "Example Motivational Speaker 2",
-      "url": "https://www.youtube.com/@CHANGE_ME_2",
+      "id": "lewishowes",
+      "name": "Lewis Howes / School of Greatness",
+      "url": "https://www.youtube.com/@lewishowes",
+      "category": "self-improvement",
+      "enabled": false,
+      "pull_frequency": "daily",
+      "max_clips_per_video": 4,
+      "attribution_text": "Clip: Lewis Howes",
+      "clipping_permission": "likely",
+      "notes": "Runs 'Greatness Clips'. Confirm terms, then enable."
+    },
+    {
+      "id": "edmylett",
+      "name": "The Ed Mylett Show",
+      "url": "https://www.youtube.com/@EdMylettShow",
       "category": "motivational",
       "enabled": false,
       "pull_frequency": "daily",
-      "max_clips_per_video": 3,
-      "attribution_text": "Clip: Example Speaker 2 - shared with credit",
+      "max_clips_per_video": 4,
+      "attribution_text": "Clip: Ed Mylett",
       "clipping_permission": "unknown",
-      "notes": "Replace url with a real channel."
+      "notes": "Strong motivational lane. Must confirm clipping policy before use."
+    },
+    {
+      "id": "jayshetty",
+      "name": "Jay Shetty / On Purpose",
+      "url": "https://www.youtube.com/@jayshetty",
+      "category": "self-improvement",
+      "enabled": false,
+      "pull_frequency": "daily",
+      "max_clips_per_video": 3,
+      "attribution_text": "Clip: Jay Shetty",
+      "clipping_permission": "unknown",
+      "notes": "Agency-managed IP; confirm rights first (larger teams guard footage)."
+    },
+    {
+      "id": "jordanharbinger",
+      "name": "The Jordan Harbinger Show",
+      "url": "https://www.youtube.com/@JordanHarbingerShow",
+      "category": "self-improvement",
+      "enabled": false,
+      "pull_frequency": "daily",
+      "max_clips_per_video": 3,
+      "attribution_text": "Clip: The Jordan Harbinger Show",
+      "clipping_permission": "unknown",
+      "notes": "Original interview content. Confirm policy before use."
+    },
+    {
+      "id": "richroll",
+      "name": "Rich Roll",
+      "url": "https://www.youtube.com/@richroll",
+      "category": "wellness",
+      "enabled": false,
+      "pull_frequency": "daily",
+      "max_clips_per_video": 3,
+      "attribution_text": "Clip: Rich Roll Podcast",
+      "clipping_permission": "unknown",
+      "notes": "Owns footage, runs own clips channel. Confirm before clipping."
     }
-  ]
+  ],
+  "_excluded": {
+    "note": "Do NOT add these as sources.",
+    "Motivation2Study": "Aggregator - compilations of others' speeches over licensed music; stacked copyright risk.",
+    "TED": "Licensed CC BY-NC-ND 4.0 - NonCommercial bars monetization, NoDerivatives bars edited clips.",
+    "UFC / sports leagues": "Aggressive rights holders; clip channels get struck and deleted."
+  }
 }

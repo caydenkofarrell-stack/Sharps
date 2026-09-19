@@ -28,15 +28,21 @@
       "max": 58,
       "target": 45
     },
-    "segment_strategy": "even_split",
+    "segment_strategy": "transcript",
     "output_resolution": {
       "width": 1080,
       "height": 1920
     },
     "vertical_style": "blurred_background",
-    "add_text_overlay": true,
+    "add_text_overlay": false,
     "add_watermark": true,
-    "platform_variants": ["shorts", "tiktok", "reels"],
+    "captions": {
+      "enabled": true,
+      "font_name": "Arial",
+      "font_size": 84,
+      "max_words_per_line": 5
+    },
+    "platform_variants": ["shorts", "tiktok"],
     "require_transformation_before_post": true
   },
   "platform_specs": {
@@ -65,7 +71,11 @@
   "posting": {
     "enabled": false,
     "dry_run": true,
+    "autopilot": false,
     "posts_per_day": 3,
-    "post_times": ["09:00", "13:00", "18:00"]
+    "post_times": ["09:00", "13:00", "18:00"],
+    "platforms": ["shorts", "tiktok"],
+    "tiktok_method": "api",
+    "hashtags": ["#uncommonhours", "#motivation", "#shorts", "#fyp"]
   }
 }

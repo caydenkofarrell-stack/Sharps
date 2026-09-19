@@ -15,17 +15,20 @@ CREATE TABLE IF NOT EXISTS sources (
     created_at    TEXT DEFAULT (datetime('now'))
 );
 
--- Raw long-form videos pulled by yt-dlp.
+-- Raw long-form videos pulled by yt-dlp OR dropped in via the dashboard.
 CREATE TABLE IF NOT EXISTS videos (
-    id            TEXT PRIMARY KEY,            -- youtube video id
+    id            TEXT PRIMARY KEY,            -- youtube video id, or upload_<uuid>
     source_id     TEXT,
+    source_type   TEXT DEFAULT 'youtube',      -- youtube | upload
     title         TEXT,
     channel       TEXT,
     duration      INTEGER,                     -- seconds
     upload_date   TEXT,
     url           TEXT,
     file_path     TEXT,                        -- local path in downloads/
-    status        TEXT DEFAULT 'downloaded',   -- downloaded | processed | error
+    transcript_path TEXT,                      -- local JSON transcript, if any
+    status        TEXT DEFAULT 'downloaded',   -- downloaded | processing | processed | error
+    auto_post     INTEGER DEFAULT 0,           -- 1 = post clips without manual review
     downloaded_at TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (source_id) REFERENCES sources(id)
 );
@@ -41,11 +44,15 @@ CREATE TABLE IF NOT EXISTS clips (
     end_seconds     REAL,
     length_seconds  REAL,
     master_path     TEXT,                      -- the branded 9:16 master
-    variant_paths   TEXT,                      -- JSON: {"shorts": "...", "tiktok": "...", "reels": "..."}
+    variant_paths   TEXT,                      -- JSON: {"shorts": "...", "tiktok": "..."}
     thumbnail_path  TEXT,
     hook_text       TEXT,                      -- overlay hook used
+    select_score    REAL,                      -- clip_selector desirability score
+    select_method   TEXT,                      -- transcript | time
     status          TEXT DEFAULT 'pending_review', -- pending_review | approved | rejected | posted
     transformed     INTEGER DEFAULT 0,         -- 1 once UH transformation layer applied
+    captioned       INTEGER DEFAULT 0,         -- 1 if captions were burned in
+    auto_post       INTEGER DEFAULT 0,         -- 1 = queued for autonomous posting
     created_at      TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (video_id) REFERENCES videos(id),
     FOREIGN KEY (source_id) REFERENCES sources(id)

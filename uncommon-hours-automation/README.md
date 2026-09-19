@@ -1,126 +1,99 @@
 # Uncommon Hours Clip Engine
 
-Automated short-form clip pipeline: source long-form YouTube videos → cut them
-into vertical 9:16 clips → brand them in the Uncommon Hours style → review and
-approve in a local dashboard → (later) auto-post to YouTube Shorts, TikTok, and
-Instagram Reels. The system logs every review decision and learns your taste so
-agents can take over the repetitive work.
+Automated short-form clip pipeline. Two ways in:
+
+1. **Drag a long-form video into the dashboard** → it's transcribed, the best
+   moments are found, cut to vertical 9:16, branded with burned-in UH captions,
+   and (optionally) auto-posted to TikTok + YouTube Shorts. *Your own video is
+   the ideal, zero-copyright-risk input.*
+2. **Source channels** → yt-dlp pulls new uploads from approved channels on a
+   schedule and runs the same pipeline into a review queue.
+
+It clips on the **transcript, not the clock** — the difference between a good
+clipper and a dumb one — and logs every review decision so the learning layer
+can take over your taste.
 
 Built by CO / Uncommon Hours. Runs locally on Windows first.
 
 ---
 
-## The four phases
+## What makes the clips good (and monetizable)
 
-| Phase | What it does | Modules |
-|------|---------------|---------|
-| 1 – Core pipeline | Pull uploads, segment, format 9:16, brand | `downloader.py`, `processor.py` |
-| 2 – Review + logging | Local dashboard, approve/reject/tag, SQLite | `dashboard.py` |
-| 3 – Learning layer | Build preference profile, pre-score clips | `learning_agent.py` |
-| 4 – Autonomous posting | Schedule + post across platforms, track performance | `poster.py` |
-
-`orchestrator.py` ties it together and runs on a schedule.
+- **Transcript-driven selection** (`clip_selector.py`): scores windows for hook
+  strength, payoff density, and self-containment; picks the top non-overlapping
+  moments. Free transcripts via YouTube auto-captions (yt-dlp) or Whisper for
+  your own uploads.
+- **Natural cut points** (`processor.py`): snaps clip start/end to silence so
+  clips don't begin or end mid-word.
+- **Burned-in UH captions** (`captions.py`): styled, punchy, lower-third. This
+  is the **transformation layer** — it's what makes a clip transformative and
+  therefore monetizable, and it sets `transformed = 1`.
+- **Posting guard rail**: only clips that are `approved` **AND** `transformed=1`
+  can post. A raw re-upload can never post by accident.
 
 ---
 
 ## Install (Windows, one time)
 
-1. **Python 3.11+** — https://python.org → check **"Add Python to PATH"** during install.
-2. **FFmpeg** — in PowerShell: `winget install ffmpeg`
-3. **Python packages** — from this folder:
-   ```powershell
-   pip install -r requirements.txt
-   ```
-4. **Verify** both are on PATH:
-   ```powershell
-   python --version
-   ffmpeg -version
-   ```
+1. **Python 3.11+** — https://python.org → check **"Add Python to PATH"**.
+2. **FFmpeg** — PowerShell: `winget install ffmpeg`
+3. **Packages** — from this folder: `pip install -r requirements.txt`
+   - `faster-whisper` (transcribes your uploads) and the Google API libs are in
+     there. They're a bit heavier — if you only want YouTube sourcing at first,
+     you can skip `faster-whisper`.
+4. **Verify**: `python --version` and `ffmpeg -version` both return.
 
 ---
 
-## First run
+## Everyday use
 
+### Drag a video in (autopilot-capable)
 ```powershell
-# 1. Initialize the database (also happens automatically on first use)
-python db.py
+python dashboard.py          # open http://localhost:5000
+```
+Drag any video onto the drop zone. Tick **"Auto-post after cutting"** to send the
+clips straight to the posting queue. Or from the command line:
+```powershell
+python ingest.py "C:\path\to\video.mp4"                 # cut clips into the review queue
+python ingest.py "C:\path\to\video.mp4" --auto-post     # cut + queue for posting
+```
 
-# 2. Add your sources: edit config/sources.json
-#    - put in 8-12 real motivational channel URLs
-#    - set "enabled": true on the ones you want pulled
-python downloader.py --list          # confirm your enabled sources
+### Source channels
+```powershell
+python downloader.py --list      # see enabled sources
+python orchestrator.py --once    # pull new uploads -> cut clips
+python orchestrator.py --status  # where everything stands
+```
 
-# 3. Pull new uploads
-python downloader.py
-
-# 4. Cut + brand clips (use --dry-run first to see the ffmpeg plan)
-python processor.py --dry-run
-python processor.py
-
-# 5. Review
-python dashboard.py                  # open http://localhost:5000
-
-# Or run the whole pull->process pass in one shot:
-python orchestrator.py --once
-python orchestrator.py --status      # see where everything stands
+### Review + learning
+```powershell
+python dashboard.py                       # approve / reject / tag
+python learning_agent.py --profile        # your learned preferences
+python learning_agent.py --score          # pre-score the pending queue
 ```
 
 ---
 
-## Configuration
+## Posting setup (Phase 4)
 
-Everything lives in `config/`:
+Posting is **off by default**. To turn it on, edit `config/settings.json` →
+`"posting"`: set `"enabled": true` and `"dry_run": false`. Set
+`"autopilot": true` to let dropped videos post automatically.
 
-- **`settings.json`** — clip lengths, output resolution, branding, platform specs,
-  schedule times, posting guard rails.
-- **`sources.json`** — your source channels. Each entry:
-  ```json
-  {
-    "id": "unique_id",
-    "name": "Speaker Name",
-    "url": "https://www.youtube.com/@handle",
-    "category": "motivational",
-    "enabled": true,
-    "max_clips_per_video": 4,
-    "attribution_text": "Clip: Speaker Name - shared with credit",
-    "clipping_permission": "granted"
-  }
+Credentials go in **`config/secrets.json`** (gitignored). See the template in
+`poster.py`'s docstring.
+
+- **YouTube Shorts** — YouTube Data API v3. In Google Cloud Console: enable the
+  API, create an OAuth **Desktop** client, download the secret to
+  `config/yt_client_secret.json`, then run once:
+  ```powershell
+  python poster.py --auth-youtube
   ```
-
-Secrets (API keys for Phase 4) go in `config/secrets.json` — **gitignored**, never commit them.
-
----
-
-## ⚠️ The money rule — read before Phase 4
-
-Straight re-uploads of other people's clips **do not get monetized** and get
-copyright-struck. This is baked into the pipeline, not left to willpower:
-
-- `poster.py` will only post clips that are **approved AND `transformed = 1`**.
-  A raw re-upload can't post by accident.
-- The dashboard reminds you on every approve to add UH captions / commentary
-  before posting.
-- **UFC/MMA is excluded from v1** (aggressive rights-holder). Add later only as
-  genuine breakdown/analysis with your commentary.
-- **Motivational speaker content is the lowest-risk lane** — prioritize creators
-  who permit clipping with attribution (`clipping_permission` in `sources.json`).
-
-Monetization targets: **YouTube Shorts pays best per view** (primary), TikTok
-Creator Rewards needs 10K followers + videos over 1 min, Instagram Reels builds
-audience but has no direct pay program for most creators.
-
----
-
-## Scheduling (Windows Task Scheduler)
-
-Run the pipeline daily without keeping a window open:
-
-- **Program/script:** `python`
-- **Arguments:** `orchestrator.py --once`
-- **Start in:** this project folder
-
-Or run resident: `python orchestrator.py --serve` (fires on the times in
-`settings.json`).
+- **TikTok** — Content Posting API needs an **approved TikTok developer app**
+  (approval can take days; posts start private until your app is verified). Put
+  the access token in `config/secrets.json`. Until you're approved, set
+  `"tiktok_method": "browser"` to stage uploads via Playwright
+  (`playwright install chromium`, then a one-time login capture).
 
 ---
 
@@ -129,29 +102,48 @@ Or run resident: `python orchestrator.py --serve` (fires on the times in
 ```
 uncommon-hours-automation/
 ├── config/
-│   ├── sources.json        source channels + pull rules
-│   └── settings.json       clip lengths, branding, schedule, posting
-├── downloads/              raw video from yt-dlp (gitignored)
-├── processed/              finished clips, by date/source (gitignored)
-├── database/
-│   ├── schema.sql          table definitions
-│   └── clips.db            SQLite - metadata, decisions, performance (gitignored)
-├── logs/
-├── config_loader.py        shared config + logging + paths
-├── db.py                   shared SQLite helpers
-├── downloader.py           Phase 1 - yt-dlp channel pulls
-├── processor.py            Phase 1 - FFmpeg segment + format + brand
-├── dashboard.py            Phase 2 - Flask review interface
-├── learning_agent.py       Phase 3 - approval pattern analysis
-├── poster.py               Phase 4 - platform posting (scaffold, disabled)
-└── orchestrator.py         main runner + scheduler
+│   ├── sources.json        verified channels + permission status
+│   ├── settings.json       clip lengths, captions, branding, schedule, posting
+│   └── secrets.json        API keys (gitignored, you create this)
+├── downloads/              raw + uploaded video, transcripts (gitignored)
+├── processed/              finished clips by date/source (gitignored)
+├── database/{schema.sql, clips.db}
+├── config_loader.py        config + logging + paths
+├── db.py                   SQLite helpers + auto-migration
+├── transcript.py           auto-captions (yt-dlp) / Whisper (uploads)
+├── clip_selector.py        best-moment selection (the brain)
+├── captions.py             styled burned-in captions (transformation layer)
+├── downloader.py           source-channel pulls
+├── processor.py            transcript-driven cut + 9:16 + captions + variants
+├── ingest.py               drag-a-video-in -> clips (-> optional post)
+├── dashboard.py            Flask review UI + drag-and-drop upload
+├── learning_agent.py       approval-pattern analysis + pre-scoring
+├── poster.py               TikTok + YouTube Shorts posting
+└── orchestrator.py         runner + scheduler
 ```
 
 ---
 
-## Status of this build
+## ⚠️ The money rule (unchanged, now enforced in code)
 
-Phases 1–3 are implemented and runnable. Phase 4 (`poster.py`) is a safe
-scaffold — posting is disabled by default and runs dry-run only until you wire
-up the platform APIs. Next real step: fill `sources.json` with 8–12 motivational
-channels and do a first `python orchestrator.py --once`.
+Straight re-uploads don't monetize and get struck. So: burned captions =
+transformation, and posting is gated on `approved AND transformed=1`. Sources
+are motivational-first with permission status tracked; **GaryVee is enabled by
+default** (Team GaryVee explicitly encourages clipping). UFC/sports, TED
+(CC BY-NC-ND), and compilation channels are excluded. Confirm clipping
+permission in writing before enabling any `"likely"`/`"unknown"` source.
+
+---
+
+## What we need to do (your side)
+
+1. **Install** Python + FFmpeg + `pip install -r requirements.txt`.
+2. **Test the fun path first**: `python dashboard.py`, drag in one of your own
+   long-form videos, watch it cut into captioned clips. No accounts needed.
+3. **Confirm sources**: GaryVee is on; for the others, get written clipping
+   permission, then flip `"enabled": true` in `config/sources.json`.
+4. **For auto-posting**: create the Google Cloud OAuth client (YouTube — fast),
+   apply for the TikTok Content Posting API (slower — days), drop creds into
+   `config/secrets.json`, then flip `posting.enabled`/`dry_run`/`autopilot`.
+5. **Come back and we tune**: caption style, clip length, and the selector's
+   hook/payoff word lists to match what actually pops for UH.
