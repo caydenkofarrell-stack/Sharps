@@ -27,6 +27,7 @@ from flask import Flask, abort, jsonify, render_template_string, request, send_f
 from config_loader import get_settings, project_root, resolve
 import db
 import ingest
+import learning_agent
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024 * 1024  # 4 GB uploads
@@ -72,11 +73,20 @@ def _counts():
 @app.route("/")
 def index():
     clips = _pending()
+    try:
+        flags = learning_agent.flag_map()
+    except Exception:  # noqa: BLE001 - never let scoring break the review page
+        flags = {}
     for c in clips:
         try:
             c["variants"] = json.loads(c.get("variant_paths") or "{}")
         except json.JSONDecodeError:
             c["variants"] = {}
+        f = flags.get(c["id"], {})
+        c["confidence"] = f.get("confidence")
+        c["flag"] = f.get("flag")
+    # Show the clips the agent is most confident about first.
+    clips.sort(key=lambda c: (c["confidence"] is None, -(c["confidence"] or 0)))
     return render_template_string(
         PAGE, clips=clips, counts=_counts(), quick_tags=QUICK_TAGS,
         brand=get_settings()["brand"],
@@ -191,7 +201,11 @@ PAGE = """
   .counts { margin-left:auto; font-size:13px; color:#999; display:flex; gap:16px; }
   .counts b { color:#f2f2f2; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:20px; padding:24px; }
-  .card { background:#161619; border:1px solid #242428; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .card { background:#161619; border:1px solid #242428; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; position:relative; }
+  .flag { position:absolute; top:8px; left:8px; z-index:2; font-size:10px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; padding:4px 8px; border-radius:6px; }
+  .flag-ready { background:#1f8f4e; color:#fff; }
+  .flag-needs-your-eyes { background:#c98a2b; color:#000; }
+  .flag-likely-reject { background:#7a2b2b; color:#fff; }
   .card video { width:100%; background:#000; aspect-ratio:9/16; object-fit:contain; }
   .card .body { padding:14px; display:flex; flex-direction:column; gap:10px; }
   .meta { font-size:12px; color:#8a8a90; line-height:1.5; }
@@ -250,6 +264,11 @@ PAGE = """
 <div class="grid">
   {% for c in clips %}
   <div class="card" id="card-{{ c.id }}">
+    {% if c.flag %}
+    <div class="flag flag-{{ c.flag|replace(' ','-') }}">
+      {{ c.flag }}{% if c.confidence is not none %} &middot; {{ (c.confidence*100)|int }}%{% endif %}
+    </div>
+    {% endif %}
     <video id="vid-{{ c.id }}" controls preload="metadata"
            poster="/media?path={{ c.thumbnail_path|urlencode }}"
            src="/media?path={{ c.master_path|urlencode }}"></video>

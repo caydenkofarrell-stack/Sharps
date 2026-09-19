@@ -37,6 +37,13 @@ PAYOFF_WORDS = [
 ]
 
 _SENT_END = re.compile(r"[.!?]")
+_NUMBER = re.compile(r"\b\d+\b")
+# Contrast/turn words that mark a payoff or reveal.
+CONTRAST_WORDS = ["but", "because", "so that", "the reason", "which means",
+                  "that's why", "here's why", "turns out"]
+# Emotionally charged words that tend to correlate with retention.
+EMOTION_WORDS = ["love", "hate", "afraid", "fear", "angry", "pain", "regret",
+                 "proud", "broke", "broken", "cry", "hurt", "hope", "dream"]
 
 
 def _sentences(transcript: list[dict]) -> list[dict]:
@@ -102,7 +109,49 @@ def score_window(text: str, length: float, settings: dict) -> float:
     elif wps > 1.6:
         score += 0.1
 
+    # Questions pull the viewer in.
+    if "?" in text:
+        score += 0.1
+    # Concrete numbers ("3 things", "10 years") read as substance.
+    if _NUMBER.search(text):
+        score += 0.05
+    # A contrast/reveal ("...but the reason is...") signals a payoff.
+    if any(w in lower for w in CONTRAST_WORDS):
+        score += 0.1
+    # Emotional charge.
+    if any(w in lower for w in EMOTION_WORDS):
+        score += 0.08
+
     return round(score, 3)
+
+
+def suggest_title(text: str, max_len: int = 60) -> str:
+    """Generate a punchy hook headline from a clip's transcript.
+
+    Prefers the first sentence that opens on a hook pattern; otherwise the first
+    reasonably substantial sentence. Trims to max_len on a word boundary.
+    """
+    if not text:
+        return ""
+    raw_sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    sentences = [s.strip() for s in raw_sentences if len(s.split()) >= 3]
+    if not sentences:
+        sentences = [text.strip()]
+
+    chosen = None
+    for s in sentences:
+        low = s.lower()
+        if any(low.startswith(h) or low.lstrip('"\' ').startswith(h) for h in HOOK_OPENERS):
+            chosen = s
+            break
+    chosen = chosen or sentences[0]
+
+    chosen = re.sub(r"\s+", " ", chosen).strip().rstrip(".,;:")
+    if len(chosen) <= max_len:
+        return chosen
+    # Trim to the last whole word under max_len.
+    cut = chosen[:max_len].rsplit(" ", 1)[0]
+    return cut + "…"
 
 
 def select_from_transcript(transcript: list[dict], settings: dict) -> list[dict]:
@@ -136,7 +185,7 @@ def select_from_transcript(transcript: list[dict], settings: dict) -> list[dict]
                 "end": round(end, 2),
                 "length": round(length, 2),
                 "score": score_window(text, length, settings),
-                "hook": text[:80],
+                "hook": suggest_title(text),
                 "text": text,
             })
             # Once we're past target, one more sentence rarely helps; stop early.

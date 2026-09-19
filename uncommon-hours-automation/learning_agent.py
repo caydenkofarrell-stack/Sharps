@@ -39,6 +39,42 @@ def _load_decisions() -> list[dict]:
         conn.close()
 
 
+def performance_profile() -> dict:
+    """Learn what actually gets views: average views by selection method and
+    by source, from the performance table. Empty until clips have been posted
+    and analytics.pull() has run.
+    """
+    conn = db.connect()
+    try:
+        by_method = conn.execute(
+            """
+            SELECT c.select_method AS k, AVG(perf.views) AS avg_views, COUNT(*) AS n
+            FROM performance perf
+            JOIN posts p ON perf.post_id = p.id
+            JOIN clips c ON p.clip_id = c.id
+            GROUP BY c.select_method
+            """
+        ).fetchall()
+        by_source = conn.execute(
+            """
+            SELECT c.source_id AS k, AVG(perf.views) AS avg_views, COUNT(*) AS n
+            FROM performance perf
+            JOIN posts p ON perf.post_id = p.id
+            JOIN clips c ON p.clip_id = c.id
+            GROUP BY c.source_id
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    return {
+        "by_method": {r["k"] or "unknown": {"avg_views": round(r["avg_views"] or 0, 1), "n": r["n"]}
+                      for r in by_method},
+        "by_source": {r["k"] or "upload": {"avg_views": round(r["avg_views"] or 0, 1), "n": r["n"]}
+                      for r in by_source},
+    }
+
+
 def build_profile() -> dict:
     """Learn per-tag approval rates and length preference from decision history."""
     decisions = _load_decisions()
@@ -78,6 +114,7 @@ def build_profile() -> dict:
         "trusted": total >= MIN_DECISIONS,
         "ideal_length": round(ideal, 1),
         "tag_scores": dict(sorted(tag_scores.items(), key=lambda kv: -kv[1])),
+        "performance": performance_profile(),
     }
 
 
@@ -93,16 +130,27 @@ def _pending_clips() -> list[dict]:
 
 
 def score_clip(clip: dict, profile: dict) -> float:
-    """Return a 0..1 confidence that you'll approve this clip."""
-    score = profile["base_approval_rate"] or 0.5
+    """Return a 0..1 confidence that you'll approve this clip.
+
+    Blends the selector's own desirability score (select_score, available
+    immediately) with your learned approval behavior (grows with decisions).
+    """
+    # Start from the selector's score if present (normalized ~0..1).
+    sel = clip.get("select_score")
+    if sel is not None:
+        score = max(0.0, min(1.0, sel / 1.5))
+    else:
+        score = profile["base_approval_rate"] or 0.5
+
+    # Blend in your learned base rate once we have decisions.
+    if profile["total_decisions"]:
+        score = 0.5 * score + 0.5 * (profile["base_approval_rate"] or 0.5)
 
     # Length closeness to your learned ideal.
     length = clip.get("length_seconds") or IDEAL_LENGTH
     ideal = profile.get("ideal_length", IDEAL_LENGTH)
-    length_penalty = min(0.3, abs(length - ideal) / 90.0)
-    score -= length_penalty
+    score -= min(0.3, abs(length - ideal) / 90.0)
 
-    # Hook presence is a small positive prior until we have tag data.
     if clip.get("hook_text"):
         score += 0.05
 
@@ -131,6 +179,13 @@ def score_pending(profile: dict | None = None) -> list[dict]:
         })
     ranked.sort(key=lambda r: -r["confidence"])
     return ranked
+
+
+def flag_map(profile: dict | None = None) -> dict[int, dict]:
+    """Return {clip_id: {confidence, flag}} for the pending queue - used by the
+    dashboard to badge and sort clips by how likely you are to approve them."""
+    return {r["clip_id"]: {"confidence": r["confidence"], "flag": r["flag"]}
+            for r in score_pending(profile)}
 
 
 def main() -> None:

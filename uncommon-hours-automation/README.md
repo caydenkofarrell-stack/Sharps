@@ -68,8 +68,28 @@ python orchestrator.py --status  # where everything stands
 ### Review + learning
 ```powershell
 python dashboard.py                       # approve / reject / tag
-python learning_agent.py --profile        # your learned preferences
+python learning_agent.py --profile        # your learned preferences + performance
 python learning_agent.py --score          # pre-score the pending queue
+```
+The dashboard sorts the queue by the agent's confidence and badges each clip
+**ready / needs your eyes / likely reject**, so you review the strong ones first.
+
+### Performance feedback loop
+```powershell
+python analytics.py --pull       # pull view/like stats for posted clips
+python analytics.py --report     # top performers, by source + selection method
+```
+Stats flow into the learning profile so the system learns what actually gets
+views, not just what you approve.
+
+### Health check
+```powershell
+python orchestrator.py --check   # verifies ffmpeg, packages, sources, creds
+```
+
+### Tests
+```powershell
+python -m unittest discover -s tests -v
 ```
 
 ---
@@ -111,15 +131,17 @@ uncommon-hours-automation/
 ├── config_loader.py        config + logging + paths
 ├── db.py                   SQLite helpers + auto-migration
 ├── transcript.py           auto-captions (yt-dlp) / Whisper (uploads)
-├── clip_selector.py        best-moment selection (the brain)
+├── clip_selector.py        best-moment selection + hook titles (the brain)
 ├── captions.py             styled burned-in captions (transformation layer)
 ├── downloader.py           source-channel pulls
 ├── processor.py            transcript-driven cut + 9:16 + captions + variants
 ├── ingest.py               drag-a-video-in -> clips (-> optional post)
-├── dashboard.py            Flask review UI + drag-and-drop upload
-├── learning_agent.py       approval-pattern analysis + pre-scoring
+├── dashboard.py            Flask review UI + drag-and-drop + confidence badges
+├── learning_agent.py       approval + performance analysis, pre-scoring
+├── analytics.py            pull platform stats -> performance table
 ├── poster.py               TikTok + YouTube Shorts posting
-└── orchestrator.py         runner + scheduler
+├── orchestrator.py         runner + scheduler + doctor (--check)
+└── tests/                  unittest suite (no extra deps)
 ```
 
 ---
