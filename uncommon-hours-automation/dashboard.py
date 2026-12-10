@@ -18,6 +18,7 @@ Notes:
 from __future__ import annotations
 
 import json
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -430,8 +431,10 @@ async function decide(id, decision) {
 
 def main() -> None:
     db.init_db()
-    print("Uncommon Hours review dashboard -> http://localhost:5000")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    # UH_PORT lets the Mac launcher avoid port 5000 (taken by AirPlay Receiver).
+    port = int(os.environ.get("UH_PORT", "5000"))
+    print(f"Uncommon Hours review dashboard -> http://localhost:{port}")
+    app.run(host="127.0.0.1", port=port, debug=False)
 
 
 if __name__ == "__main__":

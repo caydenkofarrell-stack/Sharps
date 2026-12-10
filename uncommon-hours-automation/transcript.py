@@ -142,12 +142,17 @@ def transcribe_local(video_path: str, model_size: str = "base") -> list[dict]:
         return []
 
     log.info("Transcribing %s with Whisper (%s)...", Path(video_path).name, model_size)
-    model = WhisperModel(model_size, device="auto", compute_type="int8")
-    segments, _info = model.transcribe(video_path, vad_filter=True)
-    result = [
-        {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
-        for s in segments if s.text.strip()
-    ]
+    try:
+        model = WhisperModel(model_size, device="auto", compute_type="int8")
+        segments, _info = model.transcribe(video_path, vad_filter=True)
+        result = [
+            {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
+            for s in segments if s.text.strip()
+        ]
+    except Exception as exc:  # model download blocked/offline, bad audio, etc.
+        log.warning("Whisper transcription failed (%s); continuing without a "
+                    "transcript (loudness/time-based clips, no captions).", exc)
+        return []
     log.info("Whisper produced %d segment(s)", len(result))
     return result
 
