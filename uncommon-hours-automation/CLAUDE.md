@@ -7,7 +7,8 @@ A local-first, automated short-form clip pipeline for the Uncommon Hours brand.
 It sources long-form video (YouTube channels via yt-dlp, or dragged-in local
 files), cuts the best moments into vertical 9:16 clips with burned-in captions,
 lets the owner review them, learns their taste, and posts to TikTok + YouTube
-Shorts. Owner: Cayden O'Farrell (CO). Runs on Windows first.
+Shorts. Owner: Cayden O'Farrell (CO). Runs on Windows or Mac
+(`setup.ps1` / `.bat` on Windows, `setup.command` / `.command` on Mac).
 
 The project lives entirely under `uncommon-hours-automation/`.
 

@@ -13,7 +13,7 @@ It clips on the **transcript, not the clock** — the difference between a good
 clipper and a dumb one — and logs every review decision so the learning layer
 can take over your taste.
 
-Built by CO / Uncommon Hours. Runs locally on Windows first.
+Built by CO / Uncommon Hours. Runs locally on Windows or Mac.
 
 ---
 
@@ -37,11 +37,18 @@ Built by CO / Uncommon Hours. Runs locally on Windows first.
 
 ---
 
-## Install (Windows, one time)
+## Install (one time)
 
 **Easiest:** right-click `setup.ps1` → *Run with PowerShell*. It checks Python,
 installs FFmpeg via winget, creates a `.venv`, installs packages, initializes
 the database, and runs the health check. Then double-click `run_dashboard.bat`.
+
+**On a Mac:** double-click `setup.command` (first time: right-click → *Open*).
+It finds or installs Python 3.11+ and FFmpeg with [Homebrew](https://brew.sh),
+creates a `.venv`, installs packages, initializes the database, and runs the
+health check. Then double-click `run_dashboard.command`; it opens
+http://localhost:5050 (port 5000 is used by AirPlay on a Mac). Wherever this
+README says `python`, use `.venv/bin/python` on a Mac.
 
 **Manual:**
 1. **Python 3.11+** — https://python.org → check **"Add Python to PATH"**.

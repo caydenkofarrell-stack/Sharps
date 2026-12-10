@@ -81,7 +81,8 @@ def doctor() -> bool:
     print("Environment:")
     check(f"Python {sys.version_info.major}.{sys.version_info.minor}",
           sys.version_info >= (3, 11), "install Python 3.11+")
-    check("ffmpeg on PATH", shutil.which("ffmpeg") is not None, "winget install ffmpeg")
+    check("ffmpeg on PATH", shutil.which("ffmpeg") is not None,
+          "brew install ffmpeg" if sys.platform == "darwin" else "winget install ffmpeg")
     check("ffprobe on PATH", shutil.which("ffprobe") is not None, "comes with ffmpeg")
 
     print("Python packages:")
