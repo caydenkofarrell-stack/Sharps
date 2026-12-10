@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS clips (
     thumbnail_path  TEXT,
     hook_text       TEXT,                      -- overlay hook used
     select_score    REAL,                      -- clip_selector desirability score
-    select_method   TEXT,                      -- transcript | time
+    select_method   TEXT,                      -- transcript | loudness | time
     status          TEXT DEFAULT 'pending_review', -- pending_review | approved | rejected | posted
     transformed     INTEGER DEFAULT 0,         -- 1 once UH transformation layer applied
     captioned       INTEGER DEFAULT 0,         -- 1 if captions were burned in

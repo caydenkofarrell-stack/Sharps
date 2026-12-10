@@ -285,8 +285,10 @@ def run_posting() -> int:
     conn = db.connect()
     try:
         due = [dict(r) for r in conn.execute(
-            "SELECT * FROM posts WHERE status = 'scheduled' LIMIT ?",
-            (posting.get("posts_per_day", 3),),
+            """SELECT * FROM posts WHERE status = 'scheduled'
+                 AND (scheduled_for IS NULL OR scheduled_for <= ?)
+               ORDER BY scheduled_for IS NULL, scheduled_for, id LIMIT ?""",
+            (datetime.now().strftime("%Y-%m-%d %H:%M"), posting.get("posts_per_day", 3)),
         ).fetchall()]
     finally:
         conn.close()

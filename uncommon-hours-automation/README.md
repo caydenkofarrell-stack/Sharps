@@ -23,6 +23,10 @@ Built by CO / Uncommon Hours. Runs locally on Windows first.
   strength, payoff density, and self-containment; picks the top non-overlapping
   moments. Free transcripts via YouTube auto-captions (yt-dlp) or Whisper for
   your own uploads.
+- **Loudness picking** (`loudness.py`): finds the most intense moments by audio
+  energy (shouting, crowd pops, sudden spikes). Used automatically when a video
+  has no transcript, or first when you set `"segment_strategy": "loudness"` in
+  `config/settings.json`.
 - **Natural cut points** (`processor.py`): snaps clip start/end to silence so
   clips don't begin or end mid-word.
 - **Burned-in UH captions** (`captions.py`): styled, punchy, lower-third. This
@@ -80,6 +84,17 @@ The dashboard sorts the queue by the agent's confidence and badges each clip
 **ready / needs your eyes / likely reject**, so you review the strong ones first.
 Each clip has an **Edit** button — adjust the trim (start/end) and hook headline
 and it re-renders that clip in place (logged as an edit for the learning layer).
+
+### Posting calendar
+```powershell
+python post_schedule.py plan     # give every approved clip a time slot
+python post_schedule.py today    # what to post today
+python post_schedule.py done 12  # mark post #12 as posted by hand
+python post_schedule.py calendar -o calendar.md
+```
+Slots come from `posting.post_times` and `posts_per_day` in settings. With
+auto-posting on, a planned clip only posts once its time arrives. With it off,
+`today` + `done` is a one-minute daily routine.
 
 ### Performance feedback loop
 ```powershell
@@ -139,6 +154,7 @@ uncommon-hours-automation/
 ├── db.py                   SQLite helpers + auto-migration
 ├── transcript.py           auto-captions (yt-dlp) / Whisper (uploads)
 ├── clip_selector.py        best-moment selection + hook titles (the brain)
+├── loudness.py             loudest-moment selection (no-transcript fallback)
 ├── captions.py             styled burned-in captions (transformation layer)
 ├── downloader.py           source-channel pulls
 ├── processor.py            transcript-driven cut + 9:16 + captions + variants
@@ -147,6 +163,7 @@ uncommon-hours-automation/
 ├── learning_agent.py       approval + performance analysis, pre-scoring
 ├── analytics.py            pull platform stats -> performance table
 ├── poster.py               TikTok + YouTube Shorts posting
+├── post_schedule.py        posting calendar (plan / today / done)
 ├── orchestrator.py         runner + scheduler + doctor (--check)
 └── tests/                  unittest suite (no extra deps)
 ```
