@@ -13,8 +13,8 @@ How it scores a candidate window:
   - not too sparse  : enough words to carry a clip (skips dead air / music)
 
 Windows are built from sentence boundaries in the transcript, kept
-non-overlapping, and the top N by score are returned. Falls back to the
-time-based planner when there's no transcript.
+non-overlapping, and the top N by score are returned. With no transcript it
+falls back to the loudest moments (loudness.py), then to the time-based planner.
 """
 from __future__ import annotations
 
@@ -210,17 +210,61 @@ def select_from_transcript(transcript: list[dict], settings: dict) -> list[dict]
     return chosen
 
 
-def select_clips(transcript: list[dict] | None, duration: float, settings: dict) -> tuple[list[dict], str]:
+def _window_text(transcript: list[dict] | None, start: float, end: float) -> str:
+    """Transcript text spoken inside [start, end]."""
+    if not transcript:
+        return ""
+    return " ".join(seg["text"] for seg in transcript
+                    if seg["end"] > start and seg["start"] < end).strip()
+
+
+def select_by_loudness(video_path: str | None, transcript: list[dict] | None,
+                       settings: dict) -> list[dict]:
+    """Pick the most intense moments by audio energy (see loudness.py).
+
+    Hook and text are filled in from the transcript when there is one, so
+    captions and hook headlines still work on loudness-picked clips.
+    """
+    if not video_path:
+        return []
+    import loudness
+    clips = loudness.select(video_path, settings)
+    for c in clips:
+        text = _window_text(transcript, c["start"], c["end"])
+        c["text"] = text or None
+        c["hook"] = suggest_title(text) if text else None
+    return clips
+
+
+def select_clips(transcript: list[dict] | None, duration: float, settings: dict,
+                 video_path: str | None = None) -> tuple[list[dict], str]:
     """Top-level entry. Returns (clips, method).
 
-    method is 'transcript' when we used the brain, 'time' when we fell back.
+    method is 'transcript' when we used the brain, 'loudness' when we picked the
+    most intense audio moments, 'time' when we fell back to an even split.
+
+    settings.processing.segment_strategy picks the order:
+      "transcript" (default): transcript -> loudness -> time
+      "loudness"            : loudness -> transcript -> time
     """
+    strategy = settings["processing"].get("segment_strategy", "transcript")
+
+    if strategy == "loudness":
+        chosen = select_by_loudness(video_path, transcript, settings)
+        if chosen:
+            return chosen, "loudness"
+
     if transcript:
         chosen = select_from_transcript(transcript, settings)
         if chosen:
             return chosen, "transcript"
 
-    # Fallback: even-split planner from processor.
+    if strategy != "loudness":
+        chosen = select_by_loudness(video_path, transcript, settings)
+        if chosen:
+            return chosen, "loudness"
+
+    # Last resort: even-split planner from processor.
     from processor import plan_segments
     segs = plan_segments(duration, settings)
     clips = [{

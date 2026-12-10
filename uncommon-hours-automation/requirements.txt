@@ -4,6 +4,7 @@ flask>=3.0.0
 requests>=2.31.0
 pillow>=10.0.0
 schedule>=1.2.0
+numpy>=1.24.0   # loudness-based clip picking (loudness.py)
 
 # --- transcription for dragged-in local files (optional but recommended) ---
 # Enables auto-captions + smart clip selection on your own uploads.

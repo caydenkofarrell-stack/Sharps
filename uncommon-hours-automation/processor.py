@@ -399,9 +399,10 @@ def process_video(video, settings, dry_run: bool = False) -> int:
 
     _mark_video(video["id"], "processing")
 
-    # 1. Transcript -> best-moment selection (falls back to time-based).
+    # 1. Transcript -> best-moment selection (falls back to loudness, then time).
     tscript = _load_transcript(video)
-    clips, method = clip_selector.select_clips(tscript, duration, settings)
+    clips, method = clip_selector.select_clips(
+        tscript, duration, settings, video_path=None if dry_run else path)
     if not clips:
         log.warning("No usable clips in %s (%.0fs)", video["id"], duration)
         _mark_video(video["id"], "processed")

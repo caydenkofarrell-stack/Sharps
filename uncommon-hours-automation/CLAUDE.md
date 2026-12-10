@@ -22,6 +22,8 @@ Never weaken that gate: it's what keeps raw re-uploads from posting.
 - `config_loader.py` / `db.py` — config, logging, paths; SQLite + auto-migration
 - `transcript.py` — yt-dlp auto-captions; optional faster-whisper for uploads
 - `clip_selector.py` — best-moment scoring + `suggest_title()` hook headlines
+- `loudness.py` — audio-energy moment picking (numpy + ffmpeg, guarded); used when
+  `segment_strategy` is `loudness` or there is no transcript
 - `captions.py` — styled `.ass` captions burned by ffmpeg
 - `downloader.py` — source-channel pulls
 - `processor.py` — the render pipeline; `process_video()` and `recut_clip()`
@@ -30,13 +32,15 @@ Never weaken that gate: it's what keeps raw re-uploads from posting.
 - `learning_agent.py` — approval + performance analysis, pre-scoring
 - `analytics.py` — pull platform stats into the performance table
 - `poster.py` — TikTok + YouTube Shorts (guarded, off by default)
+- `post_schedule.py` — posting calendar: plans `posts.scheduled_for`, manual
+  `today` / `done` routine; `poster.run_posting()` only posts due slots
 - `orchestrator.py` — runner, scheduler, `--check` doctor
 
 ## Conventions
 - All paths resolve from the project root via `config_loader` — don't hardcode.
 - Config is `config/settings.json` + `config/sources.json`. Secrets go in
   `config/secrets.json` (gitignored) — never commit keys.
-- Optional deps (faster-whisper, google-api, playwright) are import-guarded;
+- Optional deps (faster-whisper, numpy, google-api, playwright) are import-guarded;
   code must degrade gracefully when they're missing.
 - `downloads/`, `processed/`, `*.db`, `*.log` are gitignored artifacts.
 
